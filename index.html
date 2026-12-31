@@ -68,6 +68,12 @@ header{background:#fff;border-top:4px solid #009fe3;border-bottom:0}
 #recap .stat:first-child{background:linear-gradient(115deg,#00448b,#0068ac)}
 #recap .stat:first-child small{color:white}
 @media(max-width:600px){.brandline{padding:10px 0}.school-logo{width:min(52vw,210px)}}
+#gateAdmin{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:18px;padding:16px 20px}
+#gateMessage{flex-basis:100%;margin:0}
+#gateButton.danger{color:#fff;background:#ad3041;border-color:#ad3041}
+#gatePublic{text-align:center;padding:32px 18px}
+#gatePublic h3{margin:0 0 8px;font-size:22px}
+#gatePublic p{margin:0 auto 18px;max-width:490px;color:var(--muted)}
 </style>
 </head>
 <body>
@@ -83,7 +89,8 @@ header{background:#fff;border-top:4px solid #009fe3;border-bottom:0}
 <div class="pagehead"><div><h2>Formulir pendaftaran</h2><p>Isi data kampus dan rencana kegiatan. Tanda * menunjukkan isian wajib.</p></div></div>
 <div class="form-layout">
 <div>
-<form class="card form-card" id="registration">
+<div id="gatePublic" class="card" role="status"><h3 id="gateTitle">Memeriksa status pendaftaran…</h3><p id="gateDetail"></p><button type="button" id="gateRetry" class="btn outline">Periksa kembali</button></div>
+<form class="card form-card" id="registration" hidden>
 <div class="form-section"><div class="section-head"><div class="section-icon" aria-hidden="true">▤</div><div><h3>Identitas perguruan tinggi</h3></div></div>
 <div class="fields">
 <div class="field full"><label for="campus">Nama perguruan tinggi <span class="req">*</span></label><input id="campus" name="campus" maxlength="180" required placeholder="Nama resmi perguruan tinggi" autocomplete="organization"></div>
@@ -117,6 +124,7 @@ header{background:#fff;border-top:4px solid #009fe3;border-bottom:0}
 <section id="recap" role="tabpanel" aria-labelledby="tab-recap" hidden>
 <div class="pagehead"><div><h2>Rekapitulasi pendaftaran</h2><p id="accessNote">Data publik per pengajuan. Kontak PIC hanya tersedia untuk admin.</p></div>
 <div class="actions"><button class="btn outline" id="refreshRecap">↻ Muat ulang</button><button class="btn primary" id="recapLogin">Akses admin</button><button class="btn primary" id="exportCsv" hidden>Unduh CSV</button></div></div>
+<div id="gateAdmin" class="card no-print" hidden><div><strong>Status pendaftaran</strong> <span id="gateBadge" class="badge pending" role="status">Memeriksa…</span><div class="hint">Pengaturan berlaku untuk kedua tanggal. Rekap dan jadwal tetap dapat dilihat.</div></div><div class="actions"><button id="gateCheck" class="btn outline small">Cek status</button><button id="gateButton" class="btn danger" disabled>Tutup Pendaftaran</button></div><div class="notice" id="gateMessage" role="status" hidden></div></div>
 <div id="recapContent">
 <div class="notice error" id="recapError" role="alert" hidden></div>
 <div id="recapLoading" class="notice info" role="status">Memuat rekapitulasi…</div>
@@ -139,7 +147,7 @@ header{background:#fff;border-top:4px solid #009fe3;border-bottom:0}
 <div class="card chart-card"><h3>Status pengajuan</h3><p>Persentase per status pendaftaran.</p><div id="statusChart"></div></div>
 <div class="card chart-card"><h3>Asal provinsi</h3><p>Jumlah pengajuan dari setiap provinsi.</p><div id="provinceChart"></div></div>
 <div class="card chart-card"><h3>Durasi yang diajukan</h3><p id="durationSummary"></p><div id="durationChart"></div></div></div>
-<div class="card table-card"><div class="table-title"><div><h3>Data Pendaftar</h3><p id="tableNote"></p></div><select id="sort" aria-label="Urutkan data"><option value="new">Terbaru</option><option value="old">Terlama</option><option value="name">Nama kampus A–Z</option><option value="date">Tanggal pengajuan</option></select></div>
+<div class="card table-card"><div class="table-title"><div><h3>Daftar pendaftar</h3><p id="tableNote"></p></div><select id="sort" aria-label="Urutkan data"><option value="new">Terbaru</option><option value="old">Terlama</option><option value="name">Nama kampus A–Z</option><option value="date">Tanggal pengajuan</option></select></div>
 <div class="table-scroll"><table id="dataTable"><thead id="recapHead"></thead><tbody id="recapRows"></tbody></table></div>
 <div class="pager"><span id="pageInfo"></span><div class="actions"><button class="btn outline small" id="prevPage">‹ Sebelumnya</button><button class="btn outline small" id="nextPage">Berikutnya ›</button></div></div></div>
 </div></div></section>
@@ -183,7 +191,48 @@ DURATIONS.forEach(n=>$('filterDuration').append(new Option(n+' menit',String(n))
 PROVINCES.slice().sort((a,b)=>a.localeCompare(b,'id')).forEach(p=>$('province').append(new Option(p,p)));
 function showMessage(id,message,type='error'){const el=$(id);el.textContent=message||'';el.hidden=!message;if(message)el.className='notice '+type;}
 function busy(btn,on,label){if(on){btn.dataset.original=btn.textContent;btn.disabled=true;btn.innerHTML='<span class="loading" aria-hidden="true"></span> '+esc(label||'Memproses…');}else{btn.disabled=false;btn.textContent=btn.dataset.original||btn.textContent;}}
+let gateOpen=null,gateSeq=0,gateSaving=false;
+function paintGate(value,error=''){
+  gateOpen=value;
+  const receipt=!$('receipt').hidden;
+  $('registration').hidden=receipt||value!==true;
+  $('gatePublic').hidden=receipt||value===true;
+  $('gateTitle').textContent=value===false?'Pendaftaran telah ditutup':error?'Status belum tersedia':'Memeriksa status pendaftaran…';
+  $('gateDetail').textContent=value===false?'Sekolah tidak menerima pengajuan baru. Rekapitulasi dan jadwal yang disetujui tetap dapat dilihat.':error;
+  $('gateBadge').textContent=value===null?(error?'Belum tersedia':'Memeriksa…'):value?'Dibuka':'Ditutup';
+  $('gateBadge').className='badge '+(value===null?'pending':value?'approved':'rejected');
+  $('gateButton').disabled=value===null||gateSaving||!token;
+  $('gateButton').textContent=gateSaving?'Menyimpan…':value===false?'Buka Kembali':'Tutup Pendaftaran';
+  $('gateButton').className='btn '+(value===false?'primary':'danger');
+  $('gateCheck').disabled=gateSaving;
+}
+async function checkGate(){
+  if(gateSaving)return;
+  const seq=++gateSeq;
+  showMessage('gateMessage','');
+  try{
+    const r=await api('registrationStatus');
+    if(seq!==gateSeq)return;
+    if(typeof r.open!=='boolean')throw new Error('Perbarui deployment Apps Script.');
+    paintGate(r.open);
+  }catch(e){if(seq===gateSeq){paintGate(null,e.message);showMessage('gateMessage',e.message);}}
+}
+$('gateRetry').addEventListener('click',checkGate);
+$('gateCheck').addEventListener('click',checkGate);
+$('gateButton').addEventListener('click',async()=>{
+  if(!token||gateSaving||gateOpen===null)return;
+  const next=!gateOpen;
+  if(!confirm(next?'Buka kembali pendaftaran untuk 6 dan 7 Januari 2027?':'Tutup pendaftaran untuk kedua tanggal? Pengajuan yang telah tersimpan tetap tersedia.'))return;
+  ++gateSeq;gateSaving=true;paintGate(gateOpen);showMessage('gateMessage','');
+  try{
+    const r=await api('setRegistration',{token,open:next});
+    if(r.open!==next)throw new Error('Status belum terkonfirmasi. Klik Cek status.');
+    gateSaving=false;paintGate(next);
+    showMessage('gateMessage',next?'Pendaftaran kembali dibuka.':'Pendaftaran ditutup. Data lama tetap tersimpan.','success');
+  }catch(e){gateSaving=false;paintGate(null,e.message);showMessage('gateMessage',e.message);}
+});
 function accessMode(){
+  $('gateAdmin').hidden=!token;
   const admin=!!token;
   $('adminBtn').textContent=admin?'Keluar Admin':'Masuk Admin';
   $('recapLogin').hidden=admin;$('exportCsv').hidden=!admin;$('scheduleEditor').hidden=!admin;$('scheduleLogin').hidden=admin;
@@ -206,12 +255,13 @@ async function api(action,payload={}){
     const res=await fetch(APP_SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({action,...payload}),redirect:'follow',credentials:'omit',signal:abort.signal});
     if(!res.ok)throw new Error('Server tidak dapat diakses (HTTP '+res.status+').');
     let result;try{result=await res.json();}catch(_){throw new Error('Respons server tidak valid. Periksa deployment Apps Script dan akses Anyone.');}
-    if(!result.ok){if(result.code==='AUTH'&&action!=='login'){clearAdmin();openLogin(activeTab==='schedule'?'schedule':'recap');}throw new Error(result.error||'Permintaan gagal.');}
+    if(!result.ok){if(result.code==='CLOSED'){++gateSeq;paintGate(false);}if(result.code==='AUTH'&&action!=='login'){clearAdmin();openLogin(activeTab==='schedule'?'schedule':'recap');}throw new Error(result.error||'Permintaan gagal.');}
     return result;
   }catch(err){if(err.name==='AbortError')throw new Error('Waktu koneksi habis. Coba lagi tanpa mengubah data pengajuan.');if(err instanceof TypeError)throw new Error('Tidak dapat terhubung ke server. Periksa internet, URL /exec, dan akses deployment Anyone.');throw err;}finally{clearTimeout(timer);}
 }
 function switchTab(name){
   activeTab=name;
+  if(name==='register'||(name==='recap'&&token))checkGate();
   for(const id of ['register','recap','schedule']){const active=id===name;$(id).hidden=!active;$('tab-'+id).setAttribute('aria-selected',String(active));$('tab-'+id).tabIndex=active?0:-1;}
   $(name).classList.remove('enter');void $(name).offsetWidth;$(name).classList.add('enter');
   if(name==='recap')loadAdmin();
@@ -222,7 +272,7 @@ document.querySelectorAll('[data-open-tab]').forEach(b=>b.addEventListener('clic
 $('tab-recap').tabIndex=-1;$('tab-schedule').tabIndex=-1;
 function normalizeWa(v){if(!/^[+0-9()\s.-]+$/.test(v))return '';let n=v.replace(/\D/g,'');if(n.startsWith('08'))n='62'+n.slice(1);else if(n.startsWith('8'))n='62'+n;return /^628[1-9]\d{7,10}$/.test(n)?n:'';}
 $('registration').addEventListener('submit',async e=>{
-  e.preventDefault();showMessage('registerError','');
+  e.preventDefault();if(gateOpen!==true)return;showMessage('registerError','');
   const d=Object.fromEntries(new FormData(e.currentTarget));
   for(const key of ['campus','address','pic'])if(!d[key]?.trim()){showMessage('registerError','Mohon lengkapi isian wajib.');$(key).focus();return;}
   d.wa=normalizeWa(d.wa||'');if(!d.wa){showMessage('registerError','Masukkan nomor WhatsApp Indonesia yang valid, misalnya 08xxxxxxxxxx.');$('wa').focus();return;}
@@ -231,12 +281,12 @@ $('registration').addEventListener('submit',async e=>{
   const signature=JSON.stringify(d);
   if(signature!==requestSignature||!requestId){requestId=globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);requestSignature=signature;}
   d.requestId=requestId;busy($('submitBtn'),true,'Mengirim pendaftaran…');
-  try{const result=await api('register',d);$('receiptId').textContent=result.id;$('registration').hidden=true;$('receipt').hidden=false;window.scrollTo({top:0,behavior:'smooth'});}
+  try{const result=await api('register',d);$('receiptId').textContent=result.id;$('receipt').hidden=false;paintGate(gateOpen);window.scrollTo({top:0,behavior:'smooth'});}
   catch(err){showMessage('registerError',err.message);$('registerError').scrollIntoView({block:'nearest',behavior:'smooth'});}finally{busy($('submitBtn'),false);}
 });
 $('copyReceipt').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('receiptId').textContent);$('copyReceipt').textContent='Tersalin ✓';setTimeout(()=>$('copyReceipt').textContent='Salin nomor',1800);}catch(_){alert('Silakan salin nomor registrasi secara manual.');}});
 $('printReceipt').addEventListener('click',()=>window.print());
-$('newRegistration').addEventListener('click',()=>{$('registration').reset();$('receipt').hidden=true;$('registration').hidden=false;requestId='';requestSignature='';});
+$('newRegistration').addEventListener('click',()=>{$('registration').reset();$('receipt').hidden=true;paintGate(gateOpen);checkGate();requestId='';requestSignature='';});
 function openLogin(target){loginTarget=target;$('loginForm').reset();showMessage('loginError','');if(!$('loginDialog').open)$('loginDialog').showModal();$('password').focus();}
 $('adminBtn').addEventListener('click',async()=>{if(token){const old=token;clearAdmin();try{await api('logout',{token:old});}catch(_){}return;}openLogin(activeTab==='schedule'?'schedule':'recap');});
 $('recapLogin').addEventListener('click',()=>openLogin('recap'));
@@ -376,6 +426,8 @@ function renderSchedule(list){DAYS.forEach((day,i)=>{const data=list.filter(r=>r
 $('refreshSchedule').addEventListener('click',async()=>{busy($('refreshSchedule'),true,'Memuat…');try{await Promise.all([loadSchedule(),token?loadAdmin():Promise.resolve()]);}finally{busy($('refreshSchedule'),false);}});
 $('printSchedule').addEventListener('click',()=>window.print());
 clearAdmin();
+checkGate();
+window.addEventListener('focus',()=>{if(activeTab==='register'||(activeTab==='recap'&&token))checkGate();});
 </script>
 </body>
 </html>
